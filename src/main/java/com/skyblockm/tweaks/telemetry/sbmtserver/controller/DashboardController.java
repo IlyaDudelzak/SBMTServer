@@ -165,10 +165,6 @@ public class DashboardController {
         .badge-success { background: var(--success-bg); color: var(--success); }
         .badge-fail { background: var(--danger-bg); color: var(--danger); }
 
-        /* Captcha Thumbnails */
-        .captcha-img { width: 48px; height: 48px; border-radius: 6px; border: 1px solid #334155; image-rendering: pixelated; cursor: pointer; transition: transform 0.15s; background: #000; }
-        .captcha-img:hover { transform: scale(1.1); border-color: var(--accent); }
-
         /* Pagination */
         .pagination { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: var(--bg-card); border-top: 1px solid var(--border); font-size: 13px; color: var(--text-muted); }
 
@@ -232,50 +228,12 @@ public class DashboardController {
     </div>
 
     <div class="tabs">
-        <button class="tab-btn active" onclick="switchTab('tab-captchas', this)">Капчи</button>
-        <button class="tab-btn" onclick="switchTab('tab-telemetry', this)">Телеметрия</button>
+        <button class="tab-btn active" onclick="switchTab('tab-telemetry', this)">Телеметрия</button>
         <button class="tab-btn" onclick="switchTab('tab-analytics', this)">Аналитика</button>
     </div>
 
-    <!-- TAB 1: CAPTCHAS -->
-    <div id="tab-captchas" class="tab-pane active">
-        <div class="panel-card">
-            <div class="panel-header">
-                <div class="panel-title">Сохраненные капчи</div>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                    <label style="font-size: 13px; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                        <input type="checkbox" id="hardOnlyCheckbox" onchange="loadCaptchas(0)"> Только сложные случаи
-                    </label>
-                </div>
-            </div>
-            <table>
-                <thead>
-                    <tr>
-                        <th style="width: 60px;">Превью</th>
-                        <th>ID</th>
-                        <th>Класс</th>
-                        <th>Уверенность</th>
-                        <th>Успешно?</th>
-                        <th>Дата</th>
-                        <th>pHash</th>
-                    </tr>
-                </thead>
-                <tbody id="captchasTableBody">
-                    <tr><td colspan="7" style="text-align:center; color: var(--text-muted);">Загрузка...</td></tr>
-                </tbody>
-            </table>
-            <div class="pagination">
-                <span id="captchasPageInfo">Страница 1</span>
-                <div>
-                    <button class="btn-outline" id="captchasPrevBtn" onclick="prevCaptchaPage()">Назад</button>
-                    <button class="btn-outline" id="captchasNextBtn" onclick="nextCaptchaPage()">Вперед</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- TAB 2: TELEMETRY -->
-    <div id="tab-telemetry" class="tab-pane">
+    <!-- TAB 1: TELEMETRY -->
+    <div id="tab-telemetry" class="tab-pane active">
         <div class="panel-card">
             <div class="panel-header">
                 <div class="panel-title">События телеметрии</div>
@@ -306,7 +264,7 @@ public class DashboardController {
         </div>
     </div>
 
-    <!-- TAB 3: ANALYTICS -->
+    <!-- TAB 2: ANALYTICS -->
     <div id="tab-analytics" class="tab-pane">
         <div class="analytics-grid">
             <div class="card-inner">
@@ -337,8 +295,6 @@ public class DashboardController {
 </div>
 
 <script>
-    let captchaPage = 0;
-    let captchaTotalPages = 1;
     let telemetryPage = 0;
     let telemetryTotalPages = 1;
 
@@ -396,56 +352,6 @@ public class DashboardController {
         }
     }
 
-    async function loadCaptchas(page = 0) {
-        captchaPage = page;
-        const hardOnly = document.getElementById('hardOnlyCheckbox').checked;
-        const tbody = document.getElementById('captchasTableBody');
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--text-muted);">Загрузка...</td></tr>';
-
-        try {
-            const res = await fetch(`/dashboard/api/captchas?page=${page}&size=20&hardCasesOnly=${hardOnly}`);
-            const data = await res.json();
-            captchaTotalPages = data.totalPages || 1;
-            document.getElementById('captchasPageInfo').innerText = `Страница ${data.number + 1} из ${Math.max(1, data.totalPages)}`;
-            document.getElementById('captchasPrevBtn').disabled = data.first;
-            document.getElementById('captchasNextBtn').disabled = data.last;
-
-            if (!data.content || data.content.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--text-muted);">Капчи не найдены</td></tr>';
-                return;
-            }
-
-            tbody.innerHTML = data.content.map(c => {
-                let badgeClass = 'badge-unknown';
-                if (c.predictedClass === 'CHESTS') badgeClass = 'badge-chest';
-                else if (c.predictedClass === 'PIGS') badgeClass = 'badge-pig';
-                else if (c.predictedClass === 'ZOMBIES') badgeClass = 'badge-zombie';
-
-                const solvedBadge = c.solvedSuccessfully === true ? '<span class="badge badge-success">Да</span>' :
-                                    c.solvedSuccessfully === false ? '<span class="badge badge-fail">Нет</span>' : '<span style="color:var(--text-muted)">—</span>';
-                
-                const confPct = Math.round(c.confidence * 100);
-                const confColor = c.confidence >= 0.85 ? 'var(--success)' : '#f59e0b';
-
-                return `
-                    <tr>
-                        <td>
-                            <img class="captcha-img" src="/dashboard/api/captchas/${c.id}/image?t=${Date.now()}" alt="Captcha #${c.id}" onclick="showCaptchaZoom(${c.id}, '${c.predictedClass}', ${c.confidence})">
-                        </td>
-                        <td>#${c.id}</td>
-                        <td><span class="badge ${badgeClass}">${c.predictedClass}</span></td>
-                        <td><span style="font-weight:600; color:${confColor}">${confPct}%</span></td>
-                        <td>${solvedBadge}</td>
-                        <td style="color:var(--text-muted);">${new Date(c.createdAt).toLocaleString()}</td>
-                        <td style="font-family:monospace; font-size:11px; color:var(--text-muted);">${c.perceptualHash}</td>
-                    </tr>
-                `;
-            }).join('');
-        } catch (e) {
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--danger);">Ошибка загрузки капч</td></tr>';
-        }
-    }
-
     async function loadTelemetry(page = 0) {
         telemetryPage = page;
         const tbody = document.getElementById('telemetryTableBody');
@@ -497,31 +403,15 @@ public class DashboardController {
         document.getElementById('modalOverlay').style.display = 'flex';
     }
 
-    function showCaptchaZoom(id, cls, conf) {
-        document.getElementById('modalTitle').innerText = `Капча #${id} (${cls})`;
-        document.getElementById('modalBody').innerHTML = `
-            <div style="text-align:center; padding: 10px;">
-                <img src="/dashboard/api/captchas/${id}/image?t=${Date.now()}" style="width: 256px; height: 256px; image-rendering: pixelated; border-radius: 8px; border: 2px solid #334155; box-shadow: 0 4px 20px rgba(0,0,0,0.5);">
-                <div style="margin-top: 14px; color: var(--text-muted); font-size: 13px;">
-                    Класс: <b>${cls}</b> | Уверенность: <b>${Math.round(conf * 100)}%</b>
-                </div>
-            </div>
-        `;
-        document.getElementById('modalOverlay').style.display = 'flex';
-    }
-
     function closeModal() {
         document.getElementById('modalOverlay').style.display = 'none';
     }
 
-    function prevCaptchaPage() { if (captchaPage > 0) loadCaptchas(captchaPage - 1); }
-    function nextCaptchaPage() { if (captchaPage < captchaTotalPages - 1) loadCaptchas(captchaPage + 1); }
     function prevTelemetryPage() { if (telemetryPage > 0) loadTelemetry(telemetryPage - 1); }
     function nextTelemetryPage() { if (telemetryPage < telemetryTotalPages - 1) loadTelemetry(telemetryPage + 1); }
 
     function loadAllData() {
         loadStats();
-        loadCaptchas(0);
         loadTelemetry(0);
     }
 
