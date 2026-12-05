@@ -35,6 +35,14 @@ public interface CaptchaRepository extends JpaRepository<CaptchaPicture, Long> {
             Float maxConfidence, CaptchaClass targetClass, Pageable pageable
     );
 
+    Page<CaptchaPicture> findByPredictedClassOrderByCreatedAtDesc(
+            CaptchaClass predictedClass, Pageable pageable
+    );
+
+    Page<CaptchaPicture> findByPredictedClassAndConfidenceLessThanOrderByCreatedAtDesc(
+            CaptchaClass predictedClass, Float maxConfidence, Pageable pageable
+    );
+
     long countByConfidenceLessThanOrPredictedClass(Float maxConfidence, CaptchaClass targetClass);
 
     @Query("SELECT c.predictedClass, COUNT(c) FROM CaptchaPicture c GROUP BY c.predictedClass")

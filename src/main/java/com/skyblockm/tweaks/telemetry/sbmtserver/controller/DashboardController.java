@@ -4,7 +4,12 @@ import com.skyblockm.tweaks.telemetry.sbmtserver.dto.CaptchaResponseDto;
 import com.skyblockm.tweaks.telemetry.sbmtserver.dto.StatsResponseDto;
 import com.skyblockm.tweaks.telemetry.sbmtserver.entity.TelemetryEvent;
 import com.skyblockm.tweaks.telemetry.sbmtserver.service.DashboardService;
-import io.swagger.v3.oas.annotations.Hidden;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpHeaders;
@@ -13,7 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 
-@Hidden
+@Tag(name = "Dashboard", description = "Веб-дашборд и API для статистики, телеметрии и капч")
 @Controller
 @RequestMapping("/dashboard")
 @RequiredArgsConstructor
@@ -21,37 +26,50 @@ public class DashboardController {
 
     private final DashboardService dashboardService;
 
+    @Operation(summary = "HTML-страница веб-дашборда")
     @GetMapping(value = {"", "/"}, produces = MediaType.TEXT_HTML_VALUE)
     @ResponseBody
     public String renderDashboard() {
         return DASHBOARD_HTML;
     }
 
+    @Operation(summary = "Получить общую статистику дашборда")
     @GetMapping("/api/stats")
     @ResponseBody
     public ResponseEntity<StatsResponseDto> getStats() {
         return ResponseEntity.ok(dashboardService.getStats());
     }
 
+    @Operation(summary = "Получить постраничный список событий телеметрии")
     @GetMapping("/api/telemetry")
     @ResponseBody
     public ResponseEntity<Page<TelemetryEvent>> getTelemetry(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @Parameter(description = "Номер страницы") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "Размер страницы (до 100)") @RequestParam(defaultValue = "20") int size
     ) {
         return ResponseEntity.ok(dashboardService.getTelemetry(page, size));
     }
 
+    @Operation(summary = "Получить постраничный список капч для дашборда")
     @GetMapping("/api/captchas")
     @ResponseBody
     public ResponseEntity<Page<CaptchaResponseDto>> getCaptchas(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size,
-            @RequestParam(defaultValue = "false") boolean hardCasesOnly
+            @Parameter(description = "Номер страницы") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "Размер страницы (до 100)") @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "Только сложные случаи") @RequestParam(defaultValue = "false") boolean hardCasesOnly
     ) {
         return ResponseEntity.ok(dashboardService.getCaptchas(page, size, hardCasesOnly));
     }
 
+    @Operation(summary = "Получить PNG-изображение капчи по ID (для дашборда)")
+    @ApiResponse(
+            responseCode = "200",
+            description = "PNG-изображение капчи",
+            content = @Content(
+                    mediaType = MediaType.IMAGE_PNG_VALUE,
+                    schema = @Schema(type = "string", format = "binary")
+            )
+    )
     @GetMapping(value = "/api/captchas/{id}/image", produces = MediaType.IMAGE_PNG_VALUE)
     @ResponseBody
     public ResponseEntity<byte[]> getCaptchaImage(@PathVariable Long id) {
