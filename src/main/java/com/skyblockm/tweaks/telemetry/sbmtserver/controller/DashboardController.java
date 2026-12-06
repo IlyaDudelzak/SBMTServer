@@ -158,12 +158,7 @@ public class DashboardController {
         
         /* Badges */
         .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
-        .badge-chest { background: rgba(59, 130, 246, 0.15); color: #60a5fa; }
-        .badge-pig { background: rgba(244, 63, 94, 0.15); color: #fb7185; }
-        .badge-zombie { background: rgba(16, 185, 129, 0.15); color: #34d399; }
-        .badge-unknown { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
-        .badge-success { background: var(--success-bg); color: var(--success); }
-        .badge-fail { background: var(--danger-bg); color: var(--danger); }
+        .badge-version { background: rgba(59, 130, 246, 0.15); color: #60a5fa; }
 
         /* Pagination */
         .pagination { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: var(--bg-card); border-top: 1px solid var(--border); font-size: 13px; color: var(--text-muted); }
@@ -204,16 +199,6 @@ public class DashboardController {
             <div class="stat-label">Событий телеметрии</div>
             <div class="stat-value" id="statTelemetry">...</div>
             <div class="stat-sub">Всего записей в базе данных</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Капч в базе</div>
-            <div class="stat-value" id="statCaptchas">...</div>
-            <div class="stat-sub">Уникальных картинок 128x128</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-label">Сложные случаи (Hard)</div>
-            <div class="stat-value" style="color: #f59e0b;" id="statHardCases">...</div>
-            <div class="stat-sub">Confidence < 0.85 или UNKNOWN</div>
         </div>
         <div class="stat-card">
             <div class="stat-label">Релиз (Stable)</div>
@@ -275,10 +260,6 @@ public class DashboardController {
                 <h3 style="font-size: 15px; margin-bottom: 16px;">Распределение по типам событий</h3>
                 <div id="analyticsEventTypes"></div>
             </div>
-            <div class="card-inner">
-                <h3 style="font-size: 15px; margin-bottom: 16px;">Распределение по классам капч</h3>
-                <div id="analyticsCaptchaClasses"></div>
-            </div>
         </div>
     </div>
 </div>
@@ -311,8 +292,6 @@ public class DashboardController {
             if (!res.ok) throw new Error('Failed to load stats');
             const data = await res.json();
             document.getElementById('statTelemetry').innerText = data.totalTelemetryEvents.toLocaleString();
-            document.getElementById('statCaptchas').innerText = data.totalCaptchas.toLocaleString();
-            document.getElementById('statHardCases').innerText = data.hardCasesCount.toLocaleString();
 
             const latestMod = data.latestModVersion || Object.keys(data.telemetryByModVersion || {})[0] || '—';
             document.getElementById('statLatestMod').innerText = latestMod;
@@ -330,7 +309,6 @@ public class DashboardController {
 
             renderBars('analyticsModVersions', data.telemetryByModVersion, data.totalTelemetryEvents);
             renderBars('analyticsEventTypes', data.telemetryByEventType, data.totalTelemetryEvents);
-            renderBars('analyticsCaptchaClasses', data.captchasByClass, data.totalCaptchas);
         } catch (e) {
             console.error(e);
         }
@@ -377,7 +355,7 @@ public class DashboardController {
                     <tr>
                         <td>#${t.id}</td>
                         <td>${userDisplay}</td>
-                        <td><span class="badge badge-chest">${t.modVersion}</span></td>
+                        <td><span class="badge badge-version">${t.modVersion}</span></td>
                         <td>${t.mcVersion}</td>
                         <td><span style="font-weight:600;">${t.eventType}</span></td>
                         <td style="color:var(--text-muted);">${new Date(t.createdAt).toLocaleString()}</td>
