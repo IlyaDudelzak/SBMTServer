@@ -4,6 +4,7 @@ import com.skyblockm.tweaks.telemetry.sbmtserver.controller.CaptchaController;
 import com.skyblockm.tweaks.telemetry.sbmtserver.entity.CaptchaClass;
 import com.skyblockm.tweaks.telemetry.sbmtserver.entity.CaptchaPicture;
 import com.skyblockm.tweaks.telemetry.sbmtserver.repository.CaptchaRepository;
+import com.skyblockm.tweaks.telemetry.sbmtserver.service.CaptchaClassifierService;
 import com.skyblockm.tweaks.telemetry.sbmtserver.service.CaptchaService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,9 @@ class CaptchaFormatEndpointsTests {
 
     @MockitoBean
     private CaptchaRepository captchaRepository;
+
+    @MockitoBean
+    private CaptchaClassifierService captchaClassifierService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 

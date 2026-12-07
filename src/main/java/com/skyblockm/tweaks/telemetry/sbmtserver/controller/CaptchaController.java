@@ -36,29 +36,31 @@ public class CaptchaController {
     @Operation(summary = "Загрузить одну капчу")
     @PostMapping
     public ResponseEntity<Map<String, Object>> uploadCaptcha(@Valid @RequestBody CaptchaUploadDto dto) {
-        boolean saved = captchaService.processAndSaveCaptcha(dto);
+        CaptchaService.CaptchaUploadResult result = captchaService.processAndSaveCaptchaDetailed(dto);
 
-        if (saved) {
-            return ResponseEntity.status(HttpStatus.CREATED)
+        return switch (result) {
+            case SAVED -> ResponseEntity.status(HttpStatus.CREATED)
                     .body(Map.of("status", "SAVED"));
-        } else {
-            return ResponseEntity.status(HttpStatus.OK)
+            case DUPLICATE_IGNORED -> ResponseEntity.status(HttpStatus.OK)
                     .body(Map.of("status", "DUPLICATE_IGNORED"));
-        }
+            case REJECTED_NOT_CAPTCHA -> ResponseEntity.status(HttpStatus.OK)
+                    .body(Map.of("status", "REJECTED_NOT_CAPTCHA"));
+        };
     }
 
     @Operation(summary = "Загрузить пачку капч (до 9 штук)")
     @PostMapping("/batch")
     public ResponseEntity<Map<String, Object>> uploadCaptchaBatch(@Valid @RequestBody CaptchaBatchUploadDto dto) {
-        int saved = captchaService.processAndSaveCaptchas(dto.captchas());
-        int total = dto.captchas().size();
+        CaptchaService.BatchUploadResult result = captchaService.processAndSaveCaptchasDetailed(dto.captchas());
 
-        return ResponseEntity.status(saved > 0 ? HttpStatus.CREATED : HttpStatus.OK)
+        return ResponseEntity.status(result.saved() > 0 ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(Map.of(
                         "status", "PROCESSED",
-                        "total", total,
-                        "saved", saved,
-                        "ignored", total - saved
+                        "total", result.total(),
+                        "saved", result.saved(),
+                        "ignored", result.ignored(),
+                        "duplicates", result.duplicates(),
+                        "rejected", result.rejected()
                 ));
     }
 

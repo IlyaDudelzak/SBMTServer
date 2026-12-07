@@ -4,6 +4,7 @@ import com.skyblockm.tweaks.telemetry.sbmtserver.dto.TelemetryRequestDto;
 import com.skyblockm.tweaks.telemetry.sbmtserver.service.TelemetryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -20,7 +21,25 @@ public class TelemetryController {
     @Operation(summary = "Отправить событие телеметрии")
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED) // 202 Accepted
-    public void receiveTelemetry(@Valid @RequestBody TelemetryRequestDto request) {
-        service.recordEvent(request);
+    public void receiveTelemetry(
+            @Valid @RequestBody TelemetryRequestDto request,
+            HttpServletRequest httpRequest
+    ) {
+        service.recordEvent(request, extractClientIp(httpRequest));
+    }
+
+    private String extractClientIp(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+        if (forwardedFor != null && !forwardedFor.isBlank()) {
+            return forwardedFor.split(",")[0].trim();
+        }
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.isBlank()) {
+            return realIp.trim();
+        }
+        return request.getRemoteAddr();
     }
 }

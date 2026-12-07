@@ -6,8 +6,10 @@ import com.skyblockm.tweaks.telemetry.sbmtserver.dto.CaptchaUploadDto;
 import com.skyblockm.tweaks.telemetry.sbmtserver.entity.CaptchaClass;
 import com.skyblockm.tweaks.telemetry.sbmtserver.entity.CaptchaPicture;
 import com.skyblockm.tweaks.telemetry.sbmtserver.repository.CaptchaRepository;
-import lombok.RequiredArgsConstructor;
+import com.skyblockm.tweaks.telemetry.sbmtserver.util.MinecraftMapPalette;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -20,17 +22,25 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class CaptchaService {
 
     private final CaptchaRepository captchaRepository;
+    private final CaptchaClassifierService captchaClassifierService;
+    private final Duration rejectedCacheTtl;
+    private final int maxRejectedCacheEntries;
+
+    // Кэш недавно отброшенных спам-хешей, чтобы не прогонять ONNX повторно при спам-флуде одной картинкой
+    private final ConcurrentHashMap<String, Instant> rejectedHashes = new ConcurrentHashMap<>();
 
     // Порог уверенности: всё, что ниже 0.85 — считаем "сложным случаем" и сохраняем приоритетно
     private static final float LOW_CONFIDENCE_THRESHOLD = 0.85f;
@@ -38,77 +48,90 @@ public class CaptchaService {
     // Максимальное отличие в битах (из 64) для признания картинок визуальными дубликатами
     private static final int MAX_HAMMING_DISTANCE = 3;
 
-    private static final int[][] BASE_COLORS = {
-            {0, 0, 0}, {127, 178, 56}, {247, 233, 163}, {199, 199, 199}, {255, 0, 0},
-            {160, 160, 255}, {167, 167, 167}, {0, 124, 0}, {255, 255, 255}, {164, 168, 184},
-            {151, 109, 77}, {112, 112, 112}, {64, 64, 255}, {143, 119, 72}, {255, 252, 245},
-            {216, 127, 51}, {178, 76, 216}, {102, 153, 216}, {229, 229, 51}, {127, 204, 25},
-            {242, 127, 165}, {76, 76, 76}, {153, 153, 153}, {76, 127, 153}, {127, 63, 178},
-            {51, 76, 178}, {102, 76, 51}, {102, 127, 51}, {153, 51, 51}, {25, 25, 25},
-            {250, 238, 77}, {92, 219, 213}, {74, 128, 255}, {0, 217, 58}, {129, 86, 49},
-            {112, 2, 0}, {209, 177, 161}, {159, 82, 36}, {149, 87, 108}, {112, 108, 138},
-            {186, 133, 36}, {103, 117, 53}, {160, 77, 78}, {57, 41, 35}, {135, 107, 98},
-            {87, 92, 92}, {122, 73, 88}, {76, 62, 92}, {76, 50, 35}, {76, 82, 42},
-            {142, 60, 46}, {37, 22, 16}, {189, 48, 49}, {148, 63, 97}, {92, 25, 29},
-            {22, 126, 134}, {58, 142, 140}, {86, 44, 62}, {20, 180, 133}, {100, 100, 100},
-            {216, 175, 147}, {127, 167, 150}
-    };
+    public enum CaptchaUploadResult {
+        SAVED,
+        DUPLICATE_IGNORED,
+        REJECTED_NOT_CAPTCHA
+    }
 
-    private static final float[] MULTIPLIERS = {0.705f, 0.862f, 1.0f, 0.529f};
-    private static final int[] COLOR_PALETTE = new int[256];
-
-    static {
-        for (int i = 0; i < 256; i++) {
-            int baseColorId = i >>> 2;
-            int shadeId = i & 3;
-
-            if (baseColorId < BASE_COLORS.length) {
-                int[] base = BASE_COLORS[baseColorId];
-                float mult = MULTIPLIERS[shadeId];
-                int r = Math.clamp(Math.round(base[0] * mult), 0, 255);
-                int g = Math.clamp(Math.round(base[1] * mult), 0, 255);
-                int b = Math.clamp(Math.round(base[2] * mult), 0, 255);
-                COLOR_PALETTE[i] = (r << 16) | (g << 8) | b;
-            } else {
-                COLOR_PALETTE[i] = 0;
-            }
+    public record BatchUploadResult(int total, int saved, int duplicates, int rejected) {
+        public int ignored() {
+            return duplicates + rejected;
         }
     }
 
+    @Autowired
+    public CaptchaService(
+            CaptchaRepository captchaRepository,
+            CaptchaClassifierService captchaClassifierService,
+            @Value("${sbmt.captcha.spam.rejected-cache-ttl-seconds:600}") long rejectedCacheTtlSeconds,
+            @Value("${sbmt.captcha.spam.max-rejected-cache-entries:10000}") int maxRejectedCacheEntries
+    ) {
+        this.captchaRepository = captchaRepository;
+        this.captchaClassifierService = captchaClassifierService;
+        this.rejectedCacheTtl = Duration.ofSeconds(Math.max(0, rejectedCacheTtlSeconds));
+        this.maxRejectedCacheEntries = Math.max(100, maxRejectedCacheEntries);
+    }
+
     /**
-     * Принимает капчу от мода, проверяет на дубликаты и решает, нужно ли сохранять её в БД.
+     * Принимает капчу от мода, проверяет на реальность капчи и дубликаты и решает, нужно ли сохранять её в БД.
      *
-     * @return true, если картинка была сохранена, false — если отброшена как дубликат.
+     * @return true, если картинка была сохранена, false — если отброшена как дубликат или не-капча.
      */
     @Transactional
     public boolean processAndSaveCaptcha(CaptchaUploadDto dto) {
+        return processAndSaveCaptchaDetailed(dto) == CaptchaUploadResult.SAVED;
+    }
+
+    /**
+     * Принимает капчу от мода с детализированным результатом обработки.
+     */
+    @Transactional
+    public CaptchaUploadResult processAndSaveCaptchaDetailed(CaptchaUploadDto dto) {
         byte[] colors = dto.colors();
 
         // 1. Считаем точный SHA-256 хеш
         String exactHash = calculateSha256(colors);
         if (captchaRepository.existsByExactHash(exactHash)) {
             log.debug("Точный дубликат капчи (SHA-256: {}), пропускаем.", exactHash);
-            return false;
+            return CaptchaUploadResult.DUPLICATE_IGNORED;
         }
 
-        // 2. Считаем 64-битный перцептивный хеш (устойчивый к сдвигу цвета/яркости)
+        // 2. Быстрая проверка кэша недавно отброшенных спам-картинок
+        if (isRecentlyRejected(exactHash)) {
+            log.debug("Повторно отброшена спам-картинка из кэша (SHA-256: {}).", exactHash);
+            return CaptchaUploadResult.REJECTED_NOT_CAPTCHA;
+        }
+
+        // 3. Проверка ONNX-моделью, что это действительно реальная капча (уверенность >= 40%)
+        CaptchaClassifierService.ClassificationResult verification = captchaClassifierService.classify(colors);
+        if (!verification.validCaptcha()) {
+            if (verification.cacheableRejection()) {
+                cacheRejectedHash(exactHash);
+            }
+            log.info("Капча отброшена защитой от спама: reason={}, modelClass={}, modelConfidence={}",
+                    verification.rejectionReason(), verification.predictedClass(), verification.confidence());
+            return CaptchaUploadResult.REJECTED_NOT_CAPTCHA;
+        }
+
+        // 4. Считаем 64-битный перцептивный хеш (устойчивый к сдвигу цвета/яркости)
         long pHash = calculatePerceptualHash(colors);
 
-        // 3. Проверяем, является ли этот случай интересным для дообучения нейросети
+        // 5. Проверяем, является ли этот случай интересным для дообучения нейросети
         boolean isHardCase = dto.predictedClass() == CaptchaClass.UNKNOWN
                 || dto.confidence() < LOW_CONFIDENCE_THRESHOLD
                 || Boolean.FALSE.equals(dto.solvedSuccessfully());
 
-        // 4. Проверяем визуальные дубликаты (с учетом небольшого цветового сдвига)
+        // 6. Проверяем визуальные дубликаты (с учетом небольшого цветового сдвига)
         boolean isVisualDuplicate = captchaRepository.existsVisualDuplicate(pHash, MAX_HAMMING_DISTANCE);
 
         // Если это визуальный дубликат И нейронка в нем уверена — не засоряем базу
         if (isVisualDuplicate && !isHardCase) {
             log.debug("Визуальный дубликат (pHash: {}, conf: {}), пропускаем.", pHash, dto.confidence());
-            return false;
+            return CaptchaUploadResult.DUPLICATE_IGNORED;
         }
 
-        // 5. Сохраняем новую уникальную или сложную картинку
+        // 7. Сохраняем новую уникальную или сложную картинку
         CaptchaPicture picture = CaptchaPicture.builder()
                 .colors(colors)
                 .exactHash(exactHash)
@@ -119,10 +142,11 @@ public class CaptchaService {
                 .build();
 
         captchaRepository.save(picture);
-        log.info("Сохранена новая капча: id={}, class={}, confidence={}, hardCase={}",
-                picture.getId(), picture.getPredictedClass(), picture.getConfidence(), isHardCase);
+        log.info("Сохранена новая капча: id={}, class={}, confidence={}, modelClass={}, modelConfidence={}, hardCase={}",
+                picture.getId(), picture.getPredictedClass(), picture.getConfidence(),
+                verification.predictedClass(), verification.confidence(), isHardCase);
 
-        return true;
+        return CaptchaUploadResult.SAVED;
     }
 
     /**
@@ -132,16 +156,33 @@ public class CaptchaService {
      */
     @Transactional
     public int processAndSaveCaptchas(List<CaptchaUploadDto> dtoList) {
+        return processAndSaveCaptchasDetailed(dtoList).saved();
+    }
+
+    /**
+     * Принимает пачку капч (до 9 штук) и возвращает подробную статистику обработки.
+     */
+    @Transactional
+    public BatchUploadResult processAndSaveCaptchasDetailed(List<CaptchaUploadDto> dtoList) {
         if (dtoList == null || dtoList.isEmpty()) {
-            return 0;
+            return new BatchUploadResult(0, 0, 0, 0);
         }
-        int savedCount = 0;
+        int saved = 0;
+        int duplicates = 0;
+        int rejected = 0;
         for (CaptchaUploadDto dto : dtoList) {
-            if (processAndSaveCaptcha(dto)) {
-                savedCount++;
+            CaptchaUploadResult result = processAndSaveCaptchaDetailed(dto);
+            switch (result) {
+                case SAVED -> saved++;
+                case DUPLICATE_IGNORED -> duplicates++;
+                case REJECTED_NOT_CAPTCHA -> rejected++;
             }
         }
-        return savedCount;
+        return new BatchUploadResult(dtoList.size(), saved, duplicates, rejected);
+    }
+
+    public void clearRejectedCache() {
+        rejectedHashes.clear();
     }
 
     /**
@@ -265,16 +306,17 @@ public class CaptchaService {
      * Отрендерить сырые байты карты Minecraft (16384 байта) в PNG (128x128).
      */
     public byte[] renderCaptchaPng(byte[] colors) {
-        if (colors == null || colors.length != 16384) {
+        if (colors == null || colors.length != MinecraftMapPalette.MAP_BYTES) {
             return new byte[0];
         }
 
-        BufferedImage image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB);
+        BufferedImage image = new BufferedImage(
+                MinecraftMapPalette.MAP_WIDTH, MinecraftMapPalette.MAP_HEIGHT, BufferedImage.TYPE_INT_RGB
+        );
 
-        for (int y = 0; y < 128; y++) {
-            for (int x = 0; x < 128; x++) {
-                int colorIndex = colors[y * 128 + x] & 0xFF;
-                image.setRGB(x, y, COLOR_PALETTE[colorIndex]);
+        for (int y = 0; y < MinecraftMapPalette.MAP_HEIGHT; y++) {
+            for (int x = 0; x < MinecraftMapPalette.MAP_WIDTH; x++) {
+                image.setRGB(x, y, MinecraftMapPalette.toRgb(colors[y * MinecraftMapPalette.MAP_WIDTH + x]));
             }
         }
 
@@ -334,6 +376,35 @@ public class CaptchaService {
             }
         }
         return hash;
+    }
+
+    private boolean isRecentlyRejected(String exactHash) {
+        if (rejectedCacheTtl.isZero()) {
+            return false;
+        }
+        Instant expiresAt = rejectedHashes.get(exactHash);
+        if (expiresAt == null) {
+            return false;
+        }
+        if (Instant.now().isAfter(expiresAt)) {
+            rejectedHashes.remove(exactHash, expiresAt);
+            return false;
+        }
+        return true;
+    }
+
+    private void cacheRejectedHash(String exactHash) {
+        if (rejectedCacheTtl.isZero()) {
+            return;
+        }
+        Instant now = Instant.now();
+        if (rejectedHashes.size() >= maxRejectedCacheEntries) {
+            rejectedHashes.entrySet().removeIf(entry -> now.isAfter(entry.getValue()));
+            if (rejectedHashes.size() >= maxRejectedCacheEntries) {
+                rejectedHashes.clear();
+            }
+        }
+        rejectedHashes.put(exactHash, now.plus(rejectedCacheTtl));
     }
 
     /**

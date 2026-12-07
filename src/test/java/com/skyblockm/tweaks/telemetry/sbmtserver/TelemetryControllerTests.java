@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.skyblockm.tweaks.telemetry.sbmtserver.dto.TelemetryRequestDto;
 import com.skyblockm.tweaks.telemetry.sbmtserver.entity.TelemetryEvent;
 import com.skyblockm.tweaks.telemetry.sbmtserver.repository.TelemetryRepository;
+import com.skyblockm.tweaks.telemetry.sbmtserver.service.TelemetrySpamProtectionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,9 @@ class TelemetryControllerTests {
     @Autowired
     private TelemetryRepository telemetryRepository;
 
+    @Autowired
+    private TelemetrySpamProtectionService spamProtectionService;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private MockMvc mockMvc;
@@ -37,6 +41,7 @@ class TelemetryControllerTests {
     void setUp() {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
         telemetryRepository.deleteAll();
+        spamProtectionService.clearCache();
     }
 
     @Test
@@ -78,5 +83,37 @@ class TelemetryControllerTests {
         List<TelemetryEvent> events = telemetryRepository.findAll();
         assertEquals(1, events.size());
         assertNull(events.get(0).getUsername());
+    }
+
+    @Test
+    void whenUploadingDuplicateTelemetryForSameUsernameSoon_shouldIgnoreSpam() throws Exception {
+        TelemetryRequestDto first = new TelemetryRequestDto(
+                "PlayerSpam",
+                "1.0.0",
+                "1.21.1",
+                "MOD_START",
+                Map.of("os", "Linux")
+        );
+        TelemetryRequestDto secondCaseDiff = new TelemetryRequestDto(
+                "playerspam",
+                "1.0.0",
+                "1.21.1",
+                "MOD_START",
+                Map.of("os", "Windows")
+        );
+
+        mockMvc.perform(post("/api/v1/telemetry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(first)))
+                .andExpect(status().isAccepted());
+
+        mockMvc.perform(post("/api/v1/telemetry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(secondCaseDiff)))
+                .andExpect(status().isAccepted());
+
+        List<TelemetryEvent> events = telemetryRepository.findAll();
+        assertEquals(1, events.size());
+        assertEquals("PlayerSpam", events.get(0).getUsername());
     }
 }

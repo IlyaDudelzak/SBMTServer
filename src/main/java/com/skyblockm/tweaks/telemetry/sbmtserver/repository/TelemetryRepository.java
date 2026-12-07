@@ -6,11 +6,16 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
+import java.time.Instant;
 import java.util.List;
 
 public interface TelemetryRepository extends JpaRepository<TelemetryEvent, Long> {
 
     Page<TelemetryEvent> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+    boolean existsByUsernameIgnoreCaseAndEventTypeIgnoreCaseAndCreatedAtAfter(
+            String username, String eventType, Instant createdAt
+    );
 
     @Query("SELECT t.modVersion, COUNT(t) FROM TelemetryEvent t GROUP BY t.modVersion ORDER BY COUNT(t) DESC")
     List<Object[]> countByModVersion();

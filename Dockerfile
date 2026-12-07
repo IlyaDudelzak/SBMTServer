@@ -21,14 +21,14 @@ COPY src src
 RUN ./gradlew bootWar -x test --no-daemon
 
 # ===============================
-# Stage 2: Runtime image
+# Stage 2: Runtime image (glibc required for ONNX Runtime native library)
 # ===============================
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21-jre
 
 WORKDIR /app
 
 # Create a non-root user for security
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+RUN groupadd --system appgroup && useradd --system --gid appgroup --no-create-home appuser
 USER appuser:appgroup
 
 # Copy built artifact from builder stage

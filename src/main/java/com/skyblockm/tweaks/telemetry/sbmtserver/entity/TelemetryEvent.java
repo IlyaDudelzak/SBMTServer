@@ -5,7 +5,12 @@ import lombok.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "telemetry_events")
+@Table(
+        name = "telemetry_events",
+        indexes = {
+                @Index(name = "idx_telemetry_user_event_created", columnList = "username, eventType, createdAt")
+        }
+)
 @Getter @Setter
 @NoArgsConstructor @AllArgsConstructor
 @Builder
