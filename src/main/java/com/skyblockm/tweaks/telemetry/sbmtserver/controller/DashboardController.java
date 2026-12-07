@@ -26,29 +26,29 @@ public class DashboardController {
 
     private final DashboardService dashboardService;
 
-    @Operation(summary = "HTML-страница веб-дашборда")
-    @GetMapping(value = {"", "/"}, produces = MediaType.TEXT_HTML_VALUE)
-    @ResponseBody
-    public String renderDashboard() {
-        return DASHBOARD_HTML;
-    }
+    // @Operation(summary = "HTML-страница веб-дашборда")
+    // @GetMapping(value = {"", "/"}, produces = MediaType.TEXT_HTML_VALUE)
+    // @ResponseBody
+    // public String renderDashboard() {
+    //     return DASHBOARD_HTML;
+    // }
 
-    @Operation(summary = "Получить общую статистику дашборда")
-    @GetMapping("/api/stats")
-    @ResponseBody
-    public ResponseEntity<StatsResponseDto> getStats() {
-        return ResponseEntity.ok(dashboardService.getStats());
-    }
+    // @Operation(summary = "Получить общую статистику дашборда")
+    // @GetMapping("/api/stats")
+    // @ResponseBody
+    // public ResponseEntity<StatsResponseDto> getStats() {
+    //     return ResponseEntity.ok(dashboardService.getStats());
+    // }
 
-    @Operation(summary = "Получить постраничный список событий телеметрии")
-    @GetMapping("/api/telemetry")
-    @ResponseBody
-    public ResponseEntity<Page<TelemetryEvent>> getTelemetry(
-            @Parameter(description = "Номер страницы") @RequestParam(defaultValue = "0") int page,
-            @Parameter(description = "Размер страницы (до 100)") @RequestParam(defaultValue = "20") int size
-    ) {
-        return ResponseEntity.ok(dashboardService.getTelemetry(page, size));
-    }
+    // @Operation(summary = "Получить постраничный список событий телеметрии")
+    // @GetMapping("/api/telemetry")
+    // @ResponseBody
+    // public ResponseEntity<Page<TelemetryEvent>> getTelemetry(
+    //         @Parameter(description = "Номер страницы") @RequestParam(defaultValue = "0") int page,
+    //         @Parameter(description = "Размер страницы (до 100)") @RequestParam(defaultValue = "20") int size
+    // ) {
+    //     return ResponseEntity.ok(dashboardService.getTelemetry(page, size));
+    // }
 
     @Operation(summary = "Получить постраничный список капч для дашборда")
     @GetMapping("/api/captchas")
